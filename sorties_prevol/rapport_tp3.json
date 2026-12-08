@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-18T16:15:57",
+  "fournisseur": "Microsoft Azure",
+  "region": "Austria East",
+  "groupe_de_ressources": "orion-dev-rg",
+  "verifie_localement": {
+    "secrets_detectes": [],
+    "gitignore_present": false,
+    "convention_de_nommage": "orion-<env>-<service>",
+    "procedure_suppression": "supprimer le groupe de ressources orion-dev-rg"
+  },
+  "a_verifier_dans_la_console": [
+    "acces public du stockage desactive",
+    "identite manageee avec role minimal, au lieu du compte administrateur",
+    "alerte de budget a 50 dollars",
+    "quotas de la region Austria East",
+    "politique de redemarrage des conteneurs sur Never"
+  ],
+  "decision": "NO-GO pour un deploiement reel. Les garde-fous d'identite et d'acces public ne sont pas encore en place."
+}
