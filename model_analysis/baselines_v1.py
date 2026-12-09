@@ -79,6 +79,19 @@ valid = valid.merge(last_year, on=KEY + ["week"], how="left")
 print("previsions manquantes :",
       valid[["pred_point_month", "pred_seasonal"]].isna().sum().to_dict())
 
+# 3d. Moving average: mean of the 4 previous weeks for the same combination.
+#     It forecasts one week ahead, using the real reservations of the
+#     weeks just before, validation weeks included: this gives it an
+#     advantage over the model, which forecasts the 30 weeks at once.
+history = dataset[KEY + ["week", "reservations"]].sort_values(KEY + ["week"])
+history["pred_moving_avg"] = (
+    history.groupby(KEY)["reservations"]
+    .transform(lambda s: s.shift(1).rolling(4).mean())
+)
+valid = valid.merge(history[KEY + ["week", "pred_moving_avg"]], on=KEY + ["week"], how="left")
+
+print("moyenne mobile manquante :", valid["pred_moving_avg"].isna().sum())
+
 
 # ---------------------------------------------------------------
 # 4. Compare all methods on the same lines, and save the table
@@ -92,6 +105,7 @@ METHODS = {
     "Moyenne globale": "pred_global",
     "Point de vente x mois": "pred_point_month",
     "Naive saisonniere": "pred_seasonal",
+    "Moyenne mobile 4 semaines": "pred_moving_avg",
 }
 
 high_season = valid["month"].isin([6, 7, 8])
