@@ -11,32 +11,35 @@ sys.path.append("../sqlServer")
 from db_sql_class import OrionDB
 
 db = OrionDB()
-print("connexion ouverte")
+print("connection opened")
 
 # %%
 # ---------------------------------------------------------------
 # 2. Read the stored dataset
 #    The destination name is joined here so the model columns are
-#    readable (destination_Londres) instead of an id (destination_1).
+#    readable (destination_londres) instead of an id (destination_1).
+#    The distance comes from the destinations table, not from
+#    cross_table, so it is stored in one place only.
 #    All database reads are grouped in this cell.
 # ---------------------------------------------------------------
 dataset = db.read("""
-SELECT t.*, d.name AS destination
+SELECT t.*, d.name AS destination, d.distance_km
 FROM cross_table t
 JOIN destinations d ON d.destination_id = t.destination_id
 """)
 
 print(dataset.shape)
-dataset.head()
+print(dataset.dtypes)
 
 # %%
 # ---------------------------------------------------------------
 # 3. Drop the columns that are not explanatory variables
-#    row_id    : surrogate key
-#    offer_id  : only designates destination_id + tier + travel_type,
-#                which are already columns
-#    zone_id   : fully determined by the region, so redundant.
-#                The zone was already used to compute school_holiday.
+#    row_id         : surrogate key
+#    offer_id       : only designates destination_id + tier + travel_type,
+#                     which are already columns
+#    destination_id : replaced by the readable destination name
+#    zone_id        : fully determined by the region, so redundant.
+#                     The zone was already used to compute school_holiday.
 # ---------------------------------------------------------------
 dataset = dataset.drop(columns=["row_id", "offer_id", "zone_id", "destination_id"])
 
@@ -109,11 +112,13 @@ dataset.head()
 
 # %%
 # ---------------------------------------------------------------
-# 9. Save the encoded dataset
+# 8. Save the encoded dataset
 #    Kept apart from cross_table: one table holds the readable
 #    business data, this one holds the matrix the model consumes.
 #    departure_week stays in the table so the train/test split can be
 #    done chronologically in the modelling notebook.
+#    school_holiday is a decimal: the website gets the share of the
+#    three zones on holiday (0, 1/3, 2/3 or 1).
 # ---------------------------------------------------------------
 dataset.to_csv("training_dataset.csv", index=False)
 
@@ -122,13 +127,18 @@ CREATE TABLE training_dataset (
     row_id                            INT IDENTITY(1,1) PRIMARY KEY,
     capacity                          INT NOT NULL,
     departure_week                    DATE NOT NULL,
-    school_holiday                    TINYINT NOT NULL,
+    population                        INT NOT NULL,
+    median_income                     DECIMAL(10,2) NOT NULL,
+    school_holiday                    DECIMAL(5,4) NOT NULL,
     destination_temperature           DECIMAL(5,2),
     destination_precipitation         DECIMAL(6,2),
     source_temperature                DECIMAL(5,2),
     source_precipitation              DECIMAL(6,2),
     weekly_events                     INT,
+    long_weekend                      TINYINT NOT NULL,
+    bridge                            TINYINT NOT NULL,
     reservations                      INT NOT NULL,
+    distance_km                       INT NOT NULL,
     tier_premium                      TINYINT NOT NULL,
     tier_standard                     TINYINT NOT NULL,
     travel_type_family                TINYINT NOT NULL,
@@ -166,15 +176,13 @@ CREATE TABLE training_dataset (
 )
 """)
 
-print("training dataset :", len(dataset), "rows inserted")
-
 # %%
 # ---------------------------------------------------------------
-# 10. Close the connection
+# 9. Close the connection
 #     An open connection keeps locks on the tables and blocks
 #     DROP TABLE in the other notebooks.
 # ---------------------------------------------------------------
 db.close()
-print("connexion fermee")
+print("connection closed")
 
 
