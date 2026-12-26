@@ -1,4 +1,9 @@
-# %%
+#!/usr/bin/env python
+# coding: utf-8
+
+# In[1]:
+
+
 # ---------------------------------------------------------------
 # 1. Imports and database connection
 #    The dataset is read from SQL Server, not from the CSV,
@@ -13,7 +18,10 @@ from db_sql_class import OrionDB
 db = OrionDB()
 print("connection opened")
 
-# %%
+
+# In[2]:
+
+
 # ---------------------------------------------------------------
 # 2. Read the stored dataset
 #    The destination name is joined here so the model columns are
@@ -31,7 +39,10 @@ JOIN destinations d ON d.destination_id = t.destination_id
 print(dataset.shape)
 print(dataset.dtypes)
 
-# %%
+
+# In[3]:
+
+
 # ---------------------------------------------------------------
 # 3. Drop the columns that are not explanatory variables
 #    row_id         : surrogate key
@@ -46,7 +57,10 @@ dataset = dataset.drop(columns=["row_id", "offer_id", "zone_id", "destination_id
 print(dataset.columns.tolist())
 dataset.head()
 
-# %%
+
+# In[4]:
+
+
 # ---------------------------------------------------------------
 # 4. Cast the categorical column stored as a number
 #    departure_month is a label, not a quantity: December is not
@@ -56,7 +70,10 @@ dataset["departure_month"] = dataset["departure_month"].astype(str)
 
 print(dataset.dtypes)
 
-# %%
+
+# In[5]:
+
+
 # ---------------------------------------------------------------
 # 5. One-hot encoding of the categorical variables
 #    The list is explicit so departure_week stays a date and is not
@@ -81,7 +98,10 @@ dataset = pd.get_dummies(
 print(dataset.shape)
 dataset.head()
 
-# %%
+
+# In[6]:
+
+
 # ---------------------------------------------------------------
 # 6. Clean the column names
 #    One-hot generates names with spaces, hyphens and apostrophes
@@ -98,7 +118,10 @@ dataset.columns = (
 print(dataset.columns.tolist())
 print(dataset.shape)
 
-# %%
+
+# In[7]:
+
+
 # ---------------------------------------------------------------
 # 7. Drop the duplicated online column
 #    ONLINE is the only region of the web channel and the web is the
@@ -110,7 +133,10 @@ dataset = dataset.drop(columns=["region_online"])
 print(dataset.shape)
 dataset.head()
 
-# %%
+
+# In[8]:
+
+
 # ---------------------------------------------------------------
 # 8. Save the encoded dataset
 #    Kept apart from cross_table: one table holds the readable
@@ -176,7 +202,10 @@ CREATE TABLE training_dataset (
 )
 """)
 
-# %%
+
+# In[9]:
+
+
 # ---------------------------------------------------------------
 # 9. Close the connection
 #     An open connection keeps locks on the tables and blocks
@@ -184,5 +213,4 @@ CREATE TABLE training_dataset (
 # ---------------------------------------------------------------
 db.close()
 print("connection closed")
-
 

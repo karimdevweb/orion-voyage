@@ -35,23 +35,26 @@ class OrionDB:
 
         if auth == "windows":
             # Local SQL Server: the Windows account of the user
-                        self.conn = pyodbc.connect(
-                base + "Encrypt=yes;Connection Timeout=60;",
-                attrs_before={SQL_COPT_SS_ACCESS_TOKEN: token_struct},
-            )
+            self.conn = pyodbc.connect(base + "Trusted_Connection=yes;")
 
         elif auth == "entra":
             # Azure SQL: a Microsoft Entra token, no password.
-            # On a PC it is the user account (a login window opens),
-            # in Azure ML it is the managed identity of the compute.
+            # On a PC it is the user account (Azure CLI login first,
+            # a browser window otherwise), in Azure ML it is the
+            # managed identity of the compute.
             from azure.identity import DefaultAzureCredential
 
-            credential = DefaultAzureCredential(exclude_interactive_browser_credential=False)
+            credential = DefaultAzureCredential(
+                exclude_interactive_browser_credential=False,
+                process_timeout=60,
+            )
             token = credential.get_token(SQL_SCOPE).token.encode("utf-16-le")
             token_struct = struct.pack(f"<I{len(token)}s", len(token), token)
 
+            # Connection Timeout=60: a serverless database that was
+            # paused needs up to a minute to wake up
             self.conn = pyodbc.connect(
-                base + "Encrypt=yes;",
+                base + "Encrypt=yes;Connection Timeout=60;",
                 attrs_before={SQL_COPT_SS_ACCESS_TOKEN: token_struct},
             )
 
