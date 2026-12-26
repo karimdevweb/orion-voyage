@@ -4,3 +4,5 @@ statsmodels==0.15.0
 pyodbc==5.5.0
 requests==2.34.2
 ipykernel==7.4.0
+azure-identity==1.27.1
+python-dotenv==1.2.5

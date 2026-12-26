@@ -1,20 +1,62 @@
-"""Small helper to load pandas DataFrames into SQL Server."""
+"""Small helper to load pandas DataFrames into SQL Server or Azure SQL.
 
-import pyodbc
+The connection is chosen by environment variables (read from a .env
+file that is never committed):
+    ORION_DB_AUTH   windows (local SQL Server) or entra (Azure SQL)
+    ORION_DB_SERVER server name
+    ORION_DB_NAME   database name
+    ORION_DB_DRIVER ODBC driver name
+"""
+
+import os
+import struct
+
 import pandas as pd
+import pyodbc
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# Scope of the Microsoft Entra token for Azure SQL, and the ODBC
+# attribute that passes the token to the driver instead of a password
+SQL_SCOPE = "https://database.windows.net/.default"
+SQL_COPT_SS_ACCESS_TOKEN = 1256
 
 
 class OrionDB:
 
-    def __init__(self, server="localhost", database="orion"):
-        self.conn = pyodbc.connect(
-            "DRIVER={ODBC Driver 17 for SQL Server};"
-            f"SERVER={server};"
-            f"DATABASE={database};"
-            "Trusted_Connection=yes;"
-        )
-        # Makes bulk inserts much faster
-        self.conn.cursor().fast_executemany = True
+    def __init__(self):
+        server = os.getenv("ORION_DB_SERVER", "localhost")
+        database = os.getenv("ORION_DB_NAME", "orion")
+        driver = os.getenv("ORION_DB_DRIVER", "ODBC Driver 17 for SQL Server")
+        auth = os.getenv("ORION_DB_AUTH", "windows")
+
+        base = f"DRIVER={{{driver}}};SERVER={server};DATABASE={database};"
+
+        if auth == "windows":
+            # Local SQL Server: the Windows account of the user
+                        self.conn = pyodbc.connect(
+                base + "Encrypt=yes;Connection Timeout=60;",
+                attrs_before={SQL_COPT_SS_ACCESS_TOKEN: token_struct},
+            )
+
+        elif auth == "entra":
+            # Azure SQL: a Microsoft Entra token, no password.
+            # On a PC it is the user account (a login window opens),
+            # in Azure ML it is the managed identity of the compute.
+            from azure.identity import DefaultAzureCredential
+
+            credential = DefaultAzureCredential(exclude_interactive_browser_credential=False)
+            token = credential.get_token(SQL_SCOPE).token.encode("utf-16-le")
+            token_struct = struct.pack(f"<I{len(token)}s", len(token), token)
+
+            self.conn = pyodbc.connect(
+                base + "Encrypt=yes;",
+                attrs_before={SQL_COPT_SS_ACCESS_TOKEN: token_struct},
+            )
+
+        else:
+            raise ValueError(f"Unknown ORION_DB_AUTH value: {auth}")
 
     def execute(self, sql):
         """Run a statement that returns nothing, such as CREATE TABLE."""
