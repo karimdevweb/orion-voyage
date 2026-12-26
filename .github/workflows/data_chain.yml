@@ -1,0 +1,61 @@
+# ---------------------------------------------------------------
+# data_chain.yml
+# Runs the ORION data chain in Azure ML (dev) every time a data
+# script changes on the main branch, or on demand from GitHub.
+# No password: GitHub proves its identity to Azure with OIDC.
+# ---------------------------------------------------------------
+name: data-chain-dev
+
+# When: a push on main that touches the data chain, or a manual click
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sqlServer/**"
+      - "zone/**"
+      - "cities/**"
+      - "agencies/**"
+      - "destinations/**"
+      - "travelType/**"
+      - "school_holidays/**"
+      - "public_holidays/**"
+      - "offers/**"
+      - "weather_agency/**"
+      - "weather_destination/**"
+      - "events/**"
+      - "reservations/**"
+      - "dataset/**"
+      - "azureml/**"
+      - ".github/workflows/data_chain.yml"
+  workflow_dispatch:
+
+# id-token: write lets the workflow ask GitHub for its signed OIDC token
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  run-data-chain:
+    runs-on: ubuntu-latest
+    steps:
+      # 1. Get the code of the repository, at this exact commit
+      - uses: actions/checkout@v4
+
+      # 2. Sign in to Azure with the federated identity orion-github-actions
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # 3. Add the Azure ML commands to Azure CLI
+      - name: Install the Azure ML extension
+        run: az extension add -n ml -y
+
+      # 4. Submit the data chain job, exactly as from the PC
+      - name: Submit the data chain job
+        run: >
+          az ml job create
+          --file azureml/data_chain_job.yml
+          --resource-group orion-dev-rg
+          --workspace-name orion-dev-mlw

@@ -1,0 +1,23 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+display_name: orion-train-v2
+experiment_name: orion-training
+description: Trains the V2 gradient boosting model on the Azure SQL table training_dataset
+
+# The whole project folder is sent; the script writes its results in
+# outputs/, which Azure ML collects at the end of the job
+code: ..
+command: PYTHONPATH=$PWD/sqlServer python model_IA/gradient_boosting/train_gradient_boosting_v2.py
+
+environment: azureml:orion-jobs-env:1
+compute: azureml:orion-dev-cpu
+
+environment_variables:
+  ORION_DB_AUTH: entra
+  ORION_DB_SERVER: orion-dev-sql.database.windows.net
+  ORION_DB_NAME: orion-dev-db
+  ORION_DB_DRIVER: ODBC Driver 18 for SQL Server
+
+tags:
+  project: orion
+  env: dev
