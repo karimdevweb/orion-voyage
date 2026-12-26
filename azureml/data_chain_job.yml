@@ -1,0 +1,25 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+display_name: orion-data-chain
+experiment_name: orion-data-chain
+description: Rebuilds every table of the ORION database in Azure SQL, from the public APIs and the generation scripts
+
+# The whole project folder (one level above this file) is sent to the job
+code: ..
+command: bash azureml/run_data_chain.sh
+
+environment: azureml:orion-jobs-env:1
+compute: azureml:orion-dev-cpu
+
+# Same variables as the local .env, but for the cloud: no tenant ID,
+# the job uses the managed identity of the cluster.
+# Linux uses ODBC Driver 18 (installed in the image).
+environment_variables:
+  ORION_DB_AUTH: entra
+  ORION_DB_SERVER: orion-dev-sql.database.windows.net
+  ORION_DB_NAME: orion-dev-db
+  ORION_DB_DRIVER: ODBC Driver 18 for SQL Server
+
+tags:
+  project: orion
+  env: dev

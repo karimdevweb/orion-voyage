@@ -1,0 +1,12 @@
+# Files never sent to the Azure ML jobs
+orion_env/
+__pycache__/
+.env
+*.ipynb_checkpoints
+sorties/
+outputs/
+*.zip
+.vscode/
+*.csv
+*.xlsx
+.git/

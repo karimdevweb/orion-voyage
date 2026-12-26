@@ -10,6 +10,7 @@ file that is never committed):
 
 import os
 import struct
+import time
 
 import pandas as pd
 import pyodbc
@@ -51,12 +52,21 @@ class OrionDB:
             token = credential.get_token(SQL_SCOPE).token.encode("utf-16-le")
             token_struct = struct.pack(f"<I{len(token)}s", len(token), token)
 
-            # Connection Timeout=60: a serverless database that was
-            # paused needs up to a minute to wake up
-            self.conn = pyodbc.connect(
-                base + "Encrypt=yes;Connection Timeout=60;",
-                attrs_before={SQL_COPT_SS_ACCESS_TOKEN: token_struct},
-            )
+            # A serverless database that was paused can take more than a
+            # minute to wake up: retry up to 3 times, 30 seconds apart,
+            # as Microsoft recommends for transient Azure SQL errors.
+            for attempt in range(1, 4):
+                try:
+                    self.conn = pyodbc.connect(
+                        base + "Encrypt=yes;Connection Timeout=60;",
+                        attrs_before={SQL_COPT_SS_ACCESS_TOKEN: token_struct},
+                    )
+                    break
+                except pyodbc.OperationalError as error:
+                    if attempt == 3:
+                        raise
+                    print(f"connection attempt {attempt} failed, retrying in 30 s: {error}")
+                    time.sleep(30)
 
         else:
             raise ValueError(f"Unknown ORION_DB_AUTH value: {auth}")

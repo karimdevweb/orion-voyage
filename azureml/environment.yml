@@ -1,0 +1,6 @@
+$schema: https://azuremlschemas.azureedge.net/latest/environment.schema.json
+name: orion-jobs-env
+version: 1
+description: Python 3.13, ODBC Driver 18 for SQL Server and the pinned libraries of the ORION data chain
+build:
+  path: environment
