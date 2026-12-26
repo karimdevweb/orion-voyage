@@ -18,6 +18,29 @@ START = "2024-01-01"
 END = "2026-11-15"
 
 
+# In[ ]:
+
+
+# ---------------------------------------------------------------
+# HTTP session with automatic retries
+#    Open-Meteo is a free public API: from a cloud machine a call can
+#    time out or be throttled. Each failed call is retried up to 5
+#    times, waiting 2, 4, 8 then 16 s, also for HTTP 429 and 5xx answers.
+# ---------------------------------------------------------------
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+retry = Retry(
+    total=5,
+    backoff_factor=2,
+    status_forcelist=[429, 500, 502, 503, 504],
+    allowed_methods=["GET"],
+)
+session = requests.Session()
+session.mount("https://", HTTPAdapter(max_retries=retry))
+print("HTTP session ready")
+
+
 # In[2]:
 
 
@@ -48,7 +71,7 @@ def get_weather(latitude, longitude):
         "daily": "temperature_2m_mean,precipitation_sum",
         "timezone": "UTC",
     }
-    daily = requests.get(url, params=params, timeout=60).json()["daily"]
+    daily = session.get(url, params=params, timeout=60).json()["daily"]
 
     return pd.DataFrame({
         "date": daily["time"],
