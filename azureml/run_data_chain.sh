@@ -23,7 +23,8 @@ scripts=(
   weather_destination/weather_destination.py
   events/events.py
   reservations/reservations.py
-  dataset/dataset_train.py
+  dataset/dataset_train.py,
+  model_IA/gradient_boosting/train_gradient_boosting_v2.py
 )
 
 for script in "${scripts[@]}"; do
