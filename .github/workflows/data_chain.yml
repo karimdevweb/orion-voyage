@@ -1,10 +1,11 @@
 # ---------------------------------------------------------------
 # data_chain.yml
 # Full ORION process in Azure ML (dev), on every push that changes the
-# data chain or the training, or on demand from GitHub:
-#   data chain + training (one job) -> quality gate -> registration.
-# Each step waits for the previous one; any failure stops everything
-# and no model is registered.
+# data chain, the training or the forecast, or on demand from GitHub:
+#   data chain + training (one job) -> quality gate -> registration
+#   -> forecast of the next 52 weeks with the registered model.
+# Each step waits for the previous one; any failure stops everything:
+# no model is registered and the previous forecasts stay in place.
 # No password: GitHub proves its identity to Azure with OIDC.
 # ---------------------------------------------------------------
 name: data-chain-dev
@@ -28,6 +29,7 @@ on:
       - "reservations/**"
       - "dataset/**"
       - "model_IA/gradient_boosting/train_gradient_boosting_v2.py"
+      - "model_IA/gradient_boosting/predict_forecasts.py"
       - "azureml/**"
       - ".github/workflows/data_chain.yml"
   workflow_dispatch:
@@ -78,7 +80,8 @@ jobs:
       - name: Quality gate
         run: python3 azureml/check_model_quality.py "$METRICS"
 
-      # 7. Register the model in the registry, with the next version number
+      # 7. Register the model in the registry, with the next version number.
+      #    The version is kept for the forecast step.
       - name: Register the model
         run: |
           latest=$(az ml model list --name orion-reservations --resource-group orion-dev-rg \
@@ -91,4 +94,21 @@ jobs:
             --description "Gradient boosting (Poisson loss) trained by GitHub Actions" \
             --tags mae=$mae r2=$r2 git_commit=$GITHUB_SHA project=orion \
             --resource-group orion-dev-rg --workspace-name orion-dev-mlw
+          echo "MODEL_VERSION=$next" >> $GITHUB_ENV
           echo "model orion-reservations version $next registered"
+
+      # 8. Forecast of the next 52 weeks with the model just registered:
+      #    Azure ML gives this exact version to the job, and its number
+      #    is written in the forecasts table.
+      - name: Run the forecast
+        run: |
+          job=$(az ml job create --file azureml/forecast_job.yml \
+                --set inputs.model.path=azureml:orion-reservations:$MODEL_VERSION \
+                      inputs.model_version=$MODEL_VERSION \
+                --resource-group orion-dev-rg --workspace-name orion-dev-mlw \
+                --query name -o tsv)
+          az ml job stream --name $job --resource-group orion-dev-rg --workspace-name orion-dev-mlw
+          status=$(az ml job show --name $job --resource-group orion-dev-rg \
+                   --workspace-name orion-dev-mlw --query status -o tsv)
+          echo "forecast job $job: $status"
+          test "$status" = "Completed"

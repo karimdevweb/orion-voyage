@@ -1,0 +1,31 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+display_name: orion-forecast
+experiment_name: orion-forecast
+description: Weekly reservations forecast with the registered model
+
+# The model and its version are given by the GitHub workflow,
+# right after the registration of the new model.
+code: ..
+command: >-
+  PYTHONPATH=$PWD/sqlServer python model_IA/gradient_boosting/predict_forecasts.py
+  --model ${{inputs.model}}
+  --model-version ${{inputs.model_version}}
+
+inputs:
+  model:
+    type: custom_model
+    path: azureml:orion-reservations@latest
+
+environment: azureml:orion-jobs-env:1
+compute: azureml:orion-dev-cpu
+
+environment_variables:
+  ORION_DB_AUTH: entra
+  ORION_DB_SERVER: orion-dev-sql.database.windows.net
+  ORION_DB_NAME: orion-dev-db
+  ORION_DB_DRIVER: ODBC Driver 18 for SQL Server
+
+tags:
+  project: orion
+  step: forecast

@@ -24,6 +24,7 @@ scripts=(
   events/events.py
   reservations/reservations.py
   dataset/dataset_train.py
+  dataset/dataset_forecast.py
   model_IA/gradient_boosting/train_gradient_boosting_v2.py
 )
 
