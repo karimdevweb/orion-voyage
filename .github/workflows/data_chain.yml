@@ -7,6 +7,8 @@
 # Each step waits for the previous one; any failure stops everything:
 # no model is registered and the previous forecasts stay in place.
 # No password: GitHub proves its identity to Azure with OIDC.
+# The OIDC token is only valid 5 minutes, so the workflow signs in
+# again after each long Azure ML job.
 # ---------------------------------------------------------------
 name: data-chain-dev
 
@@ -69,18 +71,25 @@ jobs:
           echo "job $job: $status"
           test "$status" = "Completed"
 
-      # 5. Download the outputs of the job (model.joblib, model.json, metrics.json)
+      # 5. Sign in again: the first OIDC token expired during the job
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # 6. Download the outputs of the job (model.joblib, model.json, metrics.json)
       - name: Download the training outputs
         run: |
           az ml job download --name $JOB --resource-group orion-dev-rg \
             --workspace-name orion-dev-mlw --download-path job_outputs
           echo "METRICS=$(find job_outputs -name metrics.json | head -n 1)" >> $GITHUB_ENV
 
-      # 6. Quality gate: stops the workflow if the model is not good enough
+      # 7. Quality gate: stops the workflow if the model is not good enough
       - name: Quality gate
         run: python3 azureml/check_model_quality.py "$METRICS"
 
-      # 7. Register the model in the registry, with the next version number.
+      # 8. Register the model in the registry, with the next version number.
       #    The version is kept for the forecast step.
       - name: Register the model
         run: |
@@ -97,9 +106,16 @@ jobs:
           echo "MODEL_VERSION=$next" >> $GITHUB_ENV
           echo "model orion-reservations version $next registered"
 
-      # 8. Forecast of the next 52 weeks with the model just registered:
-      #    Azure ML gives this exact version to the job, and its number
-      #    is written in the forecasts table.
+      # 9. Sign in again before the forecast job, for a fresh OIDC token
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # 10. Forecast of the next 52 weeks with the model just registered:
+      #     Azure ML gives this exact version to the job, and its number
+      #     is written in the forecasts table.
       - name: Run the forecast
         run: |
           job=$(az ml job create --file azureml/forecast_job.yml \
