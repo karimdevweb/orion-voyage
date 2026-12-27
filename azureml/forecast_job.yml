@@ -19,7 +19,10 @@ inputs:
 
 environment: azureml:orion-jobs-env:1
 compute: azureml:orion-dev-cpu
-
+# The cluster managed identity reads the model in the storage account
+identity:
+  type: managed
+  
 environment_variables:
   ORION_DB_AUTH: entra
   ORION_DB_SERVER: orion-dev-sql.database.windows.net

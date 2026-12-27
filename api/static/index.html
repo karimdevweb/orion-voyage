@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORION Voyage - Reservation forecasts</title>
+<style>
+  :root {
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --accent: #1e3a8a;
+    --accent-hover: #1e40af;
+    --accent-soft: #e0e7ff;
+    --predicted-bg: #fffbeb;
+    --predicted-head: #fef3c7;
+    --predicted-ink: #92400e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+
+  header { background: var(--accent); color: #fff; padding: 28px 32px 72px; }
+  header h1 { margin: 0; font-size: 24px; font-weight: 600; }
+  header p { margin: 8px 0 0; max-width: 820px; font-size: 14px; line-height: 1.5; color: #c7d2fe; }
+
+  main { margin: -48px 0 40px; padding: 0 32px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); }
+
+  .filters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) auto;
+             gap: 16px; align-items: end; padding: 20px; }
+  .field label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600;
+                 letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted); }
+  select { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+           background: #fff; font: inherit; font-size: 14px; color: var(--ink); }
+  select:focus { outline: 3px solid var(--accent-soft); border-color: var(--accent); }
+  button { height: 40px; padding: 0 28px; border: 0; border-radius: 8px; background: var(--accent);
+           color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button:hover { background: var(--accent-hover); }
+
+  .status { margin: 20px 4px 10px; font-size: 13px; color: var(--muted); }
+
+  .table-card { overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { position: sticky; top: 0; padding: 12px; background: #f8fafc; border-bottom: 1px solid var(--line);
+       text-align: left; vertical-align: bottom; font-size: 12px; font-weight: 600; letter-spacing: 0.5px;
+       text-transform: uppercase; color: var(--muted); }
+  td { padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #eef2ff; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .week { font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px;
+           font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+
+  /* Predicted columns: amber background, so they are not read as offer data */
+  th.predicted { background: var(--predicted-head); color: var(--predicted-ink); }
+  td.predicted { background: var(--predicted-bg); font-weight: 600; color: var(--predicted-ink); }
+  /* Capacity below the predicted demand of all sales points */
+  td.over { background: #fee2e2; color: #b91c1c; font-weight: 700; }
+  @media (max-width: 1100px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    .filters { grid-template-columns: 1fr 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ORION Voyage - Reservation forecasts</h1>
+  <p>Predicted reservations per offer and week. The capacity is the capacity of the offer for all
+  sales points together. The temperature is the average observed in past years for that week,
+  not a weather forecast.</p>
+</header>
+
+<main>
+  <section class="card filters">
+    <div class="field">
+      <label for="region">Sales point</label>
+      <select id="region"></select>
+    </div>
+    <div class="field">
+      <label for="destination">Destination</label>
+      <select id="destination"><option value="">All destinations</option></select>
+    </div>
+    <div class="field">
+      <label for="tier">Tier</label>
+      <select id="tier"><option value="">All tiers</option></select>
+    </div>
+    <div class="field">
+      <label for="travel_type">Travel type</label>
+      <select id="travel_type"><option value="">All travel types</option></select>
+    </div>
+    <div class="field">
+      <label for="first_week">First week</label>
+      <select id="first_week"></select>
+    </div>
+    <div class="field">
+      <label for="week_count">Number of weeks</label>
+      <select id="week_count"></select>
+    </div>
+    <button id="show">Show</button>
+  </section>
+
+  <p id="status" class="status"></p>
+
+  <section class="card table-card" id="table_card" hidden>
+    <table>
+      <thead>
+        <tr>
+          <th>Week</th><th>Start</th><th>End</th><th>Destination</th><th>Tier</th><th>Travel type</th>
+          <th class="num predicted">Predicted (this sales point)</th>
+          <th class="num predicted">Predicted (all sales points)</th>
+          <th class="num">Capacity</th>
+          <th class="num">Temperature °C (past years)</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const DEFAULT_WEEK_COUNT = 3;
+let allWeeks = [];
+
+function formatDate(isoDate) {
+  return new Date(isoDate + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function addOptions(select, values) {
+  for (const value of values) select.add(new Option(value, value));
+}
+
+async function loadFilters() {
+  const response = await fetch("/api/filters");
+  if (!response.ok) { $("status").textContent = "Error while loading the filters."; return; }
+  const filters = await response.json();
+
+  addOptions($("region"), filters.regions);
+  addOptions($("destination"), filters.destinations);
+  addOptions($("tier"), filters.tiers);
+  addOptions($("travel_type"), filters.travel_types);
+
+  allWeeks = filters.weeks;
+  for (const week of allWeeks) {
+    const label = `W${week.week_number} - ${formatDate(week.week_start)} to ${formatDate(week.week_end)}`;
+    $("first_week").add(new Option(label, week.week_start));
+  }
+  if (filters.default_weeks.length) $("first_week").value = filters.default_weeks[0];
+
+  for (let count = 1; count <= 12; count++) $("week_count").add(new Option(count, count));
+  $("week_count").value = DEFAULT_WEEK_COUNT;
+
+  await showForecasts();
+}
+
+async function showForecasts() {
+  const first = allWeeks.findIndex((week) => week.week_start === $("first_week").value);
+  const selected = allWeeks.slice(first, first + Number($("week_count").value));
+
+  const params = new URLSearchParams({ region: $("region").value });
+  if ($("destination").value) params.append("destination", $("destination").value);
+  if ($("tier").value) params.append("tier", $("tier").value);
+  if ($("travel_type").value) params.append("travel_type", $("travel_type").value);
+  for (const week of selected) params.append("weeks", week.week_start);
+
+  $("status").textContent = "Loading...";
+  const response = await fetch("/api/forecasts?" + params);
+  if (!response.ok) { $("status").textContent = "Error while loading the forecasts."; return; }
+  const data = await response.json();
+
+  const body = $("rows");
+  body.replaceChildren();
+  let overCapacity = 0;
+  for (const row of data.rows) {
+    const over = row.total_predicted > row.capacity;
+    if (over) overCapacity++;
+
+    const tr = body.insertRow();
+    const cells = [
+      [`W${row.week_number}`, "week"],
+      [formatDate(row.week_start)],
+      [formatDate(row.week_end)],
+      [row.destination],
+      [row.tier, "badge"],
+      [row.travel_type],
+      [row.predicted_reservations, "num predicted"],
+      [row.total_predicted, "num predicted"],
+      [row.capacity, over ? "num over" : "num"],
+      [Number(row.destination_temperature).toFixed(1), "num"],
+    ];
+    for (const [value, style] of cells) {
+      const td = tr.insertCell();
+      if (style === "badge") {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = value;
+        td.append(badge);
+      } else {
+        td.textContent = value;
+        if (style) td.className = style;
+      }
+      if (style === "num over") {
+        td.title = "Predicted demand of all sales points is above the capacity: consider adding capacity.";
+      }
+    }
+  }
+
+  $("table_card").hidden = data.rows.length === 0;
+  if (!data.rows.length) { $("status").textContent = "No forecast for this selection."; return; }
+
+  $("status").textContent = `${data.rows.length} rows - model version ${data.rows[0].model_version}`;
+  if (overCapacity) {
+    $("status").textContent += ` - ${overCapacity} offers in red: the predicted demand of all sales points `
+      + "is above the capacity, consider adding capacity (flights, hotel rooms).";
+  }
+}
+
+$("show").addEventListener("click", showForecasts);
+loadFilters();
+</script>
+</body>
+</html>

@@ -7,3 +7,5 @@ ipykernel==7.4.0
 azure-identity==1.27.1
 python-dotenv==1.2.5
 numpy==2.5.5
+fastapi==0.169.0
+uvicorn==0.58.0

@@ -86,28 +86,30 @@ print("rows capped at capacity:", above_capacity)
 
 # ---------------------------------------------------------------
 # 7. Save the forecasts
-#    Readable columns only, for the API. created_at is filled by
-#    SQL Server.
+#    Readable columns only, for the API. The destination weather is
+#    the average observed in past years for that week, not a weather
+#    forecast. created_at is filled by SQL Server.
 # ---------------------------------------------------------------
 forecasts = data[[
     "departure_week", "region", "destination", "tier", "travel_type",
-    "offer_id", "capacity", "predicted_reservations",
+    "offer_id", "capacity", "predicted_reservations", "destination_temperature",
 ]].copy()
 forecasts["model_version"] = args.model_version
 
 db.save(forecasts, "forecasts", """
 CREATE TABLE forecasts (
-    forecast_id            INT IDENTITY(1,1) PRIMARY KEY,
-    departure_week         DATE NOT NULL,
-    region                 NVARCHAR(50) NOT NULL,
-    destination            NVARCHAR(50) NOT NULL,
-    tier                   NVARCHAR(20) NOT NULL,
-    travel_type            NVARCHAR(20) NOT NULL,
-    offer_id               INT NOT NULL,
-    capacity               INT NOT NULL,
-    predicted_reservations INT NOT NULL,
-    model_version          INT NOT NULL,
-    created_at             DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+    forecast_id             INT IDENTITY(1,1) PRIMARY KEY,
+    departure_week          DATE NOT NULL,
+    region                  NVARCHAR(50) NOT NULL,
+    destination             NVARCHAR(50) NOT NULL,
+    tier                    NVARCHAR(20) NOT NULL,
+    travel_type             NVARCHAR(20) NOT NULL,
+    offer_id                INT NOT NULL,
+    capacity                INT NOT NULL,
+    predicted_reservations  INT NOT NULL,
+    destination_temperature DECIMAL(5,2),
+    model_version           INT NOT NULL,
+    created_at              DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
 )
 """)
 
