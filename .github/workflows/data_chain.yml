@@ -1,9 +1,16 @@
 # ---------------------------------------------------------------
 # data_chain.yml
-# Full ORION process in Azure ML (dev), on every push that changes the
-# data chain, the training or the forecast, or on demand from GitHub:
+# Full ORION process, on every push that changes the data chain, the
+# training or the forecast, or on demand from GitHub.
+#
+# Part 1, dev (automatic), in Azure ML:
 #   data chain + training (one job) -> quality gate -> registration
-#   -> forecast of the next 52 weeks with the registered model.
+#   -> forecast of the next 52 weeks in the dev database.
+# Part 2, prod (after a manual approval in the GitHub environment
+# "production"):
+#   forecast with the same model version in the prod database
+#   -> deployment of the API on the prod App Service -> health check.
+#
 # Each step waits for the previous one; any failure stops everything:
 # no model is registered and the previous forecasts stay in place.
 # No password: GitHub proves its identity to Azure with OIDC.
@@ -41,8 +48,13 @@ permissions:
   contents: read
 
 jobs:
+  # =============================================================
+  # Part 1: dev
+  # =============================================================
   run-data-chain:
     runs-on: ubuntu-latest
+    outputs:
+      model_version: ${{ steps.register.outputs.model_version }}
     steps:
       # 1. Get the code of the repository, at this exact commit
       - uses: actions/checkout@v4
@@ -90,8 +102,9 @@ jobs:
         run: python3 azureml/check_model_quality.py "$METRICS"
 
       # 8. Register the model in the registry, with the next version number.
-      #    The version is kept for the forecast step.
+      #    The version is kept for the forecast steps (dev and prod).
       - name: Register the model
+        id: register
         run: |
           latest=$(az ml model list --name orion-reservations --resource-group orion-dev-rg \
                    --workspace-name orion-dev-mlw --query "max([].to_number(version))" -o tsv)
@@ -104,6 +117,7 @@ jobs:
             --tags mae=$mae r2=$r2 git_commit=$GITHUB_SHA project=orion \
             --resource-group orion-dev-rg --workspace-name orion-dev-mlw
           echo "MODEL_VERSION=$next" >> $GITHUB_ENV
+          echo "model_version=$next" >> $GITHUB_OUTPUT
           echo "model orion-reservations version $next registered"
 
       # 9. Sign in again before the forecast job, for a fresh OIDC token
@@ -113,10 +127,9 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # 10. Forecast of the next 52 weeks with the model just registered:
-      #     Azure ML gives this exact version to the job, and its number
-      #     is written in the forecasts table.
-      - name: Run the forecast
+      # 10. Forecast of the next 52 weeks with the model just registered,
+      #     written in the dev database
+      - name: Run the forecast (dev)
         run: |
           job=$(az ml job create --file azureml/forecast_job.yml \
                 --set inputs.model.path=azureml:orion-reservations:$MODEL_VERSION \
@@ -128,3 +141,77 @@ jobs:
                    --workspace-name orion-dev-mlw --query status -o tsv)
           echo "forecast job $job: $status"
           test "$status" = "Completed"
+
+  # =============================================================
+  # Part 2: prod, only after a manual approval
+  # The names of the prod resources come from the variables of the
+  # GitHub environment "production".
+  # =============================================================
+  promote-production:
+    needs: run-data-chain
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      MODEL_VERSION: ${{ needs.run-data-chain.outputs.model_version }}
+    steps:
+      # 1. Get the code of the repository, at the same commit as part 1
+      - uses: actions/checkout@v4
+
+      # 2. Sign in to Azure (federated credential of the environment production)
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # 3. Add the Azure ML commands to Azure CLI
+      - name: Install the Azure ML extension
+        run: az extension add -n ml -y
+
+      # 4. Forecast with the approved model version, written in the prod
+      #    database (the inputs are still read in the dev database)
+      - name: Run the forecast (prod)
+        run: |
+          echo "promoting model version $MODEL_VERSION to ${{ vars.ORION_DB_NAME }}"
+          job=$(az ml job create --file azureml/forecast_job.yml \
+                --set inputs.model.path=azureml:orion-reservations:$MODEL_VERSION \
+                      inputs.model_version=$MODEL_VERSION \
+                      environment_variables.ORION_TARGET_DB_SERVER=${{ vars.ORION_DB_SERVER }} \
+                      environment_variables.ORION_TARGET_DB_NAME=${{ vars.ORION_DB_NAME }} \
+                --resource-group orion-dev-rg --workspace-name orion-dev-mlw \
+                --query name -o tsv)
+          az ml job stream --name $job --resource-group orion-dev-rg --workspace-name orion-dev-mlw
+          status=$(az ml job show --name $job --resource-group orion-dev-rg \
+                   --workspace-name orion-dev-mlw --query status -o tsv)
+          echo "forecast job $job: $status"
+          test "$status" = "Completed"
+
+      # 5. Sign in again: the OIDC token expired during the job
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # 6. Deploy the API: zip of the api folder at this commit
+      - name: Deploy the API (prod)
+        run: |
+          git archive --format=zip -o api.zip HEAD:api
+          az webapp deploy --resource-group ${{ vars.APP_RESOURCE_GROUP }} \
+            --name ${{ vars.APP_NAME }} --src-path api.zip --type zip
+
+      # 7. Health check: the API must answer (it may take time to wake up)
+      - name: Check the API (prod)
+        run: |
+          host=$(az webapp show --resource-group ${{ vars.APP_RESOURCE_GROUP }} \
+                 --name ${{ vars.APP_NAME }} --query defaultHostName -o tsv)
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS "https://$host/health"; then
+              echo ""
+              echo "API answers on https://$host"
+              exit 0
+            fi
+            echo "attempt $attempt: no answer yet, retrying in 30 s"
+            sleep 30
+          done
+          exit 1

@@ -4,12 +4,18 @@ Reads the forecast_dataset table, loads the model given by Azure ML
 (registered model orion-reservations), predicts the reservations of
 each offer x sales point x week and writes the forecasts table.
 
+The inputs are always read in the database of ORION_DB_SERVER /
+ORION_DB_NAME (dev). The forecasts are written in the database of
+ORION_TARGET_DB_SERVER / ORION_TARGET_DB_NAME when they are given
+(promotion to prod), otherwise in the same database (dev).
+
 Usage (inside an Azure ML job):
     python predict_forecasts.py --model <model folder> --model-version <version>
 """
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -52,7 +58,7 @@ print(f"model version {args.model_version} loaded: {len(features)} features")
 
 # ---------------------------------------------------------------
 # 4. Read the forecast dataset
-#    Only database read of the script.
+#    Only database read of the script, always in the dev database.
 # ---------------------------------------------------------------
 db = OrionDB()
 data = db.read("SELECT * FROM forecast_dataset ORDER BY row_id")
@@ -85,10 +91,27 @@ data["predicted_reservations"] = np.clip(np.round(predicted), 0, data["capacity"
 print("rows capped at capacity:", above_capacity)
 
 # ---------------------------------------------------------------
-# 7. Save the forecasts
-#    Readable columns only, for the API. The destination weather is
-#    the average observed in past years for that week, not a weather
-#    forecast. created_at is filled by SQL Server.
+# 7. Target database
+#    Promotion to prod: the target server and database are given by
+#    the workflow. OrionDB reads its settings from the environment,
+#    so they are replaced before opening the second connection.
+# ---------------------------------------------------------------
+target_server = os.getenv("ORION_TARGET_DB_SERVER")
+target_name = os.getenv("ORION_TARGET_DB_NAME")
+if target_server and target_name:
+    os.environ["ORION_DB_SERVER"] = target_server
+    os.environ["ORION_DB_NAME"] = target_name
+    target_db = OrionDB()
+    print("forecasts written in:", target_name)
+else:
+    target_db = db
+    print("forecasts written in:", os.getenv("ORION_DB_NAME"))
+
+# ---------------------------------------------------------------
+# 8. Save the forecasts
+#    Readable columns only, for the API. The destination temperature
+#    is the average observed in past years for that week, not a
+#    weather forecast. created_at is filled by SQL Server.
 # ---------------------------------------------------------------
 forecasts = data[[
     "departure_week", "region", "destination", "tier", "travel_type",
@@ -96,7 +119,7 @@ forecasts = data[[
 ]].copy()
 forecasts["model_version"] = args.model_version
 
-db.save(forecasts, "forecasts", """
+target_db.save(forecasts, "forecasts", """
 CREATE TABLE forecasts (
     forecast_id             INT IDENTITY(1,1) PRIMARY KEY,
     departure_week          DATE NOT NULL,
@@ -114,10 +137,12 @@ CREATE TABLE forecasts (
 """)
 
 # ---------------------------------------------------------------
-# 8. Summary and close
+# 9. Summary and close
 # ---------------------------------------------------------------
 print("weeks:", forecasts["departure_week"].min(), "to", forecasts["departure_week"].max())
 print("total predicted reservations:", int(forecasts["predicted_reservations"].sum()))
 
+if target_db is not db:
+    target_db.close()
 db.close()
 print("forecasts done")
