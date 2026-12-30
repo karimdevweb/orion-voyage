@@ -198,7 +198,7 @@ jobs:
         run: |
           git archive --format=zip -o api.zip HEAD:api
           az webapp deploy --resource-group ${{ vars.APP_RESOURCE_GROUP }} \
-            --name ${{ vars.APP_NAME }} --src-path api.zip --type zip
+            --name ${{ vars.APP_NAME }} --src-path api.zip --type zip --track-status false
 
       # 7. Health check: the API must answer (it may take time to wake up)
       - name: Check the API (prod)
